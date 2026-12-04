@@ -39,6 +39,7 @@
 | 令牌认证 | `TokenStore` + `LoginInterceptor` | 拦截器统一校验 `Authorization: Bearer <token>` |
 | 令牌过期 | 读取时惰性校验 + 定时清理 | 2 小时 TTL；`@Scheduled` 每 10 分钟清扫过期令牌 |
 | 水平越权防护 | 归属条件写进 SQL 的 `WHERE` | 查询/修改/删除他人资源时直接「查不到」，返回 404 |
+| 登录限流 | `LoginAttemptService` | 同一手机号连续失败 5 次锁定 15 分钟，返回 429 |
 
 几个关键取舍：
 
@@ -46,6 +47,7 @@
 - **他人的资源返回 404 而非 403**。403 会暴露「这个 id 存在」，可被用于枚举。
 - **身份只从令牌取，绝不信任请求体**。客户端传什么 `buyerId` / `sellerId` 都会被覆盖为令牌中的用户 id。
 - **令牌不存在与令牌过期返回同一个结果**（401），避免信息泄露。
+- **限流按手机号维度，不按 IP**。挡住的是「反复猜同一个账号的密码」；代价是知道他人手机号的人连错 5 次就能把对方锁 15 分钟，撞库（换手机号逐个试）也挡不住。生产环境应叠加 IP 维度与指数退避。
 
 ## 接口
 
@@ -107,6 +109,25 @@ curl http://localhost:8081/products \
   -H "Authorization: Bearer <把上一步拿到的令牌贴在这>"
 ```
 
+## 测试
+
+```bash
+mvn test
+```
+
+现有 9 条测试：
+
+| 测试类 | 条数 | 覆盖内容 | 依赖 |
+|---|---|---|---|
+| `LoginAttemptServiceTest` | 4 | 失败计数、第 5 次才锁定、成功清零、按手机号隔离 | 纯内存，无外部依赖 |
+| `LoginServiceImplTest` | 4 | 密码正确发令牌、密码错误记一次失败、账号不存在、锁定时不查库 | Mockito 替换全部依赖 |
+| `MarketApplicationTests` | 1 | Spring 上下文能启动 | 真实数据库 |
+
+`LoginServiceImplTest` 里的两条断言值得单独看：
+
+- `verify(loginAttemptService).recordFailure(PHONE)` —— 保证密码错误时确实记了一次失败。如果 `recordFailure` 被误写到 `throw` 之后，它能立刻抓到。
+- `verify(userMapper, never()).findByPhone(any())` —— 保证账号被锁定时连数据库都不查。
+
 ## 项目结构
 
 ```
@@ -138,6 +159,6 @@ src/main/java/com/example/market/
 ## 已知限制
 
 - 令牌保存在内存中，**服务重启后所有用户需重新登录**；多实例部署需改用 Redis。
-- 尚无登录失败次数限制（防暴力破解）。
+- 登录失败次数保存在内存中，**服务重启后计数归零**；多实例部署同样需改用 Redis。
 - 手机号以明文存储，生产环境应加密。
-- 单元测试与集成测试尚未补齐。
+- 测试只覆盖了认证与限流；商品、订单模块仍靠手工验证，尚未补测试。
