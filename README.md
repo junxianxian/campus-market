@@ -115,13 +115,15 @@ curl http://localhost:8081/products \
 mvn test
 ```
 
-现有 9 条测试：
+现有 19 条测试，分三层：
 
-| 测试类 | 条数 | 覆盖内容 | 依赖 |
-|---|---|---|---|
-| `LoginAttemptServiceTest` | 4 | 失败计数、第 5 次才锁定、成功清零、按手机号隔离 | 纯内存，无外部依赖 |
-| `LoginServiceImplTest` | 4 | 密码正确发令牌、密码错误记一次失败、账号不存在、锁定时不查库 | Mockito 替换全部依赖 |
-| `MarketApplicationTests` | 1 | Spring 上下文能启动 | 真实数据库 |
+| 测试类 | 条数 | 层次 | 覆盖内容 | 依赖 |
+|---|---|---|---|---|
+| `LoginAttemptServiceTest` | 4 | 单元 | 失败计数、第 5 次才锁定、成功清零、按手机号隔离 | 纯内存，无外部依赖 |
+| `LoginServiceImplTest` | 4 | 单元 | 密码正确发令牌、密码错误记一次失败、账号不存在、锁定时不查库 | Mockito 替换全部依赖 |
+| `AuthControllerTest` | 4 | 接口 | 账号不存在与密码错误返回同一句、`@Valid` 生效、无令牌访问返回 401、注册接口被拦截器放行 | 真实数据库，MockMvc 不进真实端口 |
+| `AuthzTest` | 6 | 接口 | 改/删他人商品返回 404 且数据未变、改自己商品成功、查他人订单返回 404、买自己商品被拒 | 真实数据库，`@Transactional` 自动回滚 |
+| `MarketApplicationTests` | 1 | 冒烟 | Spring 上下文能启动 | 真实数据库 |
 
 `LoginServiceImplTest` 里的两条断言值得单独看：
 
