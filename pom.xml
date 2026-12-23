@@ -67,6 +67,11 @@
 			<version>4.0.1</version>
 			<scope>test</scope>
 		</dependency>
+		<!-- Redis 客户端：spring-boot-starter-data-redis 自动配好 StringRedisTemplate -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-data-redis</artifactId>
+		</dependency>
 	</dependencies>
 
 	<build>

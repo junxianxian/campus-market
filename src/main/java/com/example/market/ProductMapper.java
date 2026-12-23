@@ -16,6 +16,14 @@ public interface ProductMapper {
     @Select("SELECT id, title, description, money, photos, category_id, status, seller_id FROM t_product WHERE status = 1")
     List<Product> findAll();
 
+    @Select("SELECT id, title, description, money, photos, category_id, status, seller_id " +
+            "FROM t_product WHERE status = 1 " +
+            "ORDER BY id DESC LIMIT #{size} OFFSET #{offset}")
+    List<Product> findPage(@Param("offset") int offset, @Param("size") int size);
+
+    @Select("SELECT COUNT(*) FROM t_product WHERE status = 1")
+    long countAll();
+
     @Insert("INSERT INTO t_product(title, description, money, photos, category_id, status, seller_id)" +
             "VALUES(#{title}, #{description}, #{money}, #{photos}, #{categoryId}, #{status}, #{sellerId})")
     @Options(useGeneratedKeys = true, keyProperty = "id")

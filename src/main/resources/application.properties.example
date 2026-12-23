@@ -14,3 +14,12 @@ spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
 # 数据库列名是下划线（category_id / seller_id），Java 字段是驼峰（categoryId / sellerId）。
 # 开这个开关，MyBatis 才会自动把 category_id 塞进 categoryId；不开就是 null，而且不报错。
 mybatis.configuration.map-underscore-to-camel-case=true
+
+# ---- Redis（令牌存储，默认本机 6379）----
+spring.data.redis.host=127.0.0.1
+spring.data.redis.port=6379
+
+# ---- 图片上传 ----
+app.upload-dir=D:/market/uploads
+spring.servlet.multipart.max-file-size=5MB
+spring.servlet.multipart.max-request-size=5MB

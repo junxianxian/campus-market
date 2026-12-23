@@ -1,42 +1,31 @@
 package com.example.market;
 
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
-import java.util.Map;
+import java.time.Duration;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import org.springframework.scheduling.annotation.Scheduled;
 
 @Component
 public class TokenStore {
 
-    private static final long TTL_MILLIS = 2 * 60 * 60 * 1000L;
+    private static final Duration TTL = Duration.ofHours(2);
+    private static final String KEY_PREFIX = "token:";
 
-    private final Map<String, TokenInfo> tokens = new ConcurrentHashMap<>();
+    private final StringRedisTemplate redis;
+
+    public TokenStore(StringRedisTemplate redis) {
+        this.redis = redis;
+    }
 
     public String issue(Integer userId) {
         String token = UUID.randomUUID().toString();
-        tokens.put(token, new TokenInfo(userId, System.currentTimeMillis() + TTL_MILLIS));
+        redis.opsForValue().set(KEY_PREFIX + token, String.valueOf(userId), TTL);
         return token;
     }
 
     public Integer userIdOf(String token) {
-        TokenInfo info = tokens.get(token);
-        if (info == null) {
-            return null;
-        }
-        if (info.expiresAt() < System.currentTimeMillis()) {
-            tokens.remove(token);
-            return null;
-        }
-        return info.userId();
+        String value = redis.opsForValue().get(KEY_PREFIX + token);
+        return value == null ? null : Integer.valueOf(value);
     }
-
-    @Scheduled(fixedRate = 10 * 60 * 1000)
-    public void purgeExpired() {
-        long now = System.currentTimeMillis();
-        tokens.entrySet().removeIf(e -> e.getValue().expiresAt() < now);
-    }
-
-    private record TokenInfo(Integer userId, long expiresAt) {}
 }

@@ -6,6 +6,8 @@ public interface ProductService {
 
     List<Product> findAll();
 
+    PageResult<Product> findPage(int page, int size);
+
     Integer add(Product product);
 
     Product findById(Integer id);

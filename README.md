@@ -10,6 +10,7 @@
 | 框架 | Spring Boot 4.0.9、Spring MVC |
 | 持久层 | MyBatis 4.0.1（注解式 Mapper） |
 | 数据库 | MySQL 8.4 |
+| 缓存 | Redis（Spring Data Redis / Lettuce） |
 | 安全 | BCrypt（spring-security-crypto）、令牌认证（Token） |
 | 构建 | Maven |
 
@@ -17,7 +18,8 @@
 
 ### 商品
 - 发布商品（自动绑定当前登录用户为卖家）
-- 查询商品列表 / 单个商品
+- 查询商品列表（分页，`page` / `size` 参数，`size` 上限 100）/ 单个商品
+- 上传商品图片（白名单校验扩展名，UUID 重命名，静态访问免登录）
 - 修改、删除自己的商品
 
 ### 订单
@@ -37,7 +39,7 @@
 |---|---|---|
 | 密码哈希 | BCrypt（强度 10） | 每次加盐随机，数据库泄露也无法还原明文 |
 | 令牌认证 | `TokenStore` + `LoginInterceptor` | 拦截器统一校验 `Authorization: Bearer <token>` |
-| 令牌过期 | 读取时惰性校验 + 定时清理 | 2 小时 TTL；`@Scheduled` 每 10 分钟清扫过期令牌 |
+| 令牌过期 | Redis 自带 TTL | `set(key, value, 2h)`；应用重启后已签发的令牌仍然有效 |
 | 水平越权防护 | 归属条件写进 SQL 的 `WHERE` | 查询/修改/删除他人资源时直接「查不到」，返回 404 |
 | 登录限流 | `LoginAttemptService` | 同一手机号连续失败 5 次锁定 15 分钟，返回 429 |
 
@@ -55,11 +57,13 @@
 |---|---|---|---|
 | POST | `/register` | 注册 | 否 |
 | POST | `/login` | 登录，返回令牌 | 否 |
-| GET | `/products` | 商品列表 | 是 |
+| GET | `/products` | 商品分页列表（`?page=1&size=10`） | 是 |
 | GET | `/products/{id}` | 商品详情 | 是 |
 | POST | `/products` | 发布商品 | 是 |
 | PUT | `/products/{id}` | 修改自己的商品 | 是 |
 | DELETE | `/products/{id}` | 删除自己的商品 | 是 |
+| POST | `/upload` | 上传商品图片（multipart，字段 `file`），返回 `{"url":"/uploads/xxx.png"}` | 是 |
+| GET | `/uploads/{file}` | 查看已上传的图片 | 否 |
 | POST | `/orders` | 下单 | 是 |
 | GET | `/orders/{id}` | 订单详情 | 是 |
 | GET | `/orders` | 我的订单列表 | 是 |
@@ -81,7 +85,7 @@ mysql -u root -p jdbc_learning < db/schema.sql
 cp src/main/resources/application.properties.example src/main/resources/application.properties
 ```
 
-然后编辑 `application.properties`，填写你自己的数据库账号密码。
+然后编辑 `application.properties`，填写你自己的数据库账号密码；本机需先启动 Redis（默认 `127.0.0.1:6379`），并按需修改 `app.upload-dir` 为你的图片存放目录。
 
 ### 3. 启动
 
@@ -115,7 +119,7 @@ curl http://localhost:8081/products \
 mvn test
 ```
 
-现有 19 条测试，分三层：
+现有 28 条测试，分三层：
 
 | 测试类 | 条数 | 层次 | 覆盖内容 | 依赖 |
 |---|---|---|---|---|
@@ -123,7 +127,9 @@ mvn test
 | `LoginServiceImplTest` | 4 | 单元 | 密码正确发令牌、密码错误记一次失败、账号不存在、锁定时不查库 | Mockito 替换全部依赖 |
 | `AuthControllerTest` | 4 | 接口 | 账号不存在与密码错误返回同一句、`@Valid` 生效、无令牌访问返回 401、注册接口被拦截器放行 | 真实数据库，MockMvc 不进真实端口 |
 | `AuthzTest` | 6 | 接口 | 改/删他人商品返回 404 且数据未变、改自己商品成功、查他人订单返回 404、买自己商品被拒 | 真实数据库，`@Transactional` 自动回滚 |
-| `MarketApplicationTests` | 1 | 冒烟 | Spring 上下文能启动 | 真实数据库 |
+| `ProductPageTest` | 5 | 接口 | 默认分页参数、两页不重复、`size` 压到上限 100、`page=0` 纠正为 1、超末页返回空列表 | 真实数据库，`@Transactional` 自动回滚 |
+| `UploadTest` | 4 | 接口 | 上传 png 成功且静态可访问、`.exe` 被拒、空文件被拒、无令牌 401 | 需要 Redis，上传文件测试后自动删除 |
+| `MarketApplicationTests` | 1 | 冒烟 | Spring 上下文能启动 | 真实数据库 + Redis |
 
 `LoginServiceImplTest` 里的两条断言值得单独看：
 
@@ -137,7 +143,8 @@ src/main/java/com/example/market/
 ├── MarketApplication.java       启动类（含 @EnableScheduling）
 ├── WebConfig.java               注册拦截器，配置免检路径
 ├── LoginInterceptor.java        令牌校验
-├── TokenStore.java              令牌签发、过期与清理
+├── TokenStore.java              令牌签发与过期（Redis）
+├── FileController.java          图片上传
 ├── PasswordConfig.java          PasswordEncoder Bean
 ├── GlobalExceptionHandler.java  统一异常响应
 │
@@ -148,6 +155,7 @@ src/main/java/com/example/market/
 ├── ProductController.java       商品接口
 ├── ProductService(.java/Impl)   商品业务
 ├── ProductMapper.java           商品 SQL
+├── PageResult.java              分页返回结构
 ├── Product.java                 商品实体
 │
 ├── OrderController.java         订单接口
@@ -160,7 +168,8 @@ src/main/java/com/example/market/
 
 ## 已知限制
 
-- 令牌保存在内存中，**服务重启后所有用户需重新登录**；多实例部署需改用 Redis。
+- 令牌保存在单机 Redis 中，应用重启不掉线；但 Redis 本身重启（且未做持久化）会丢失。
 - 登录失败次数保存在内存中，**服务重启后计数归零**；多实例部署同样需改用 Redis。
+- 图片存本地磁盘，多实例部署需换对象存储（如 OSS）。
 - 手机号以明文存储，生产环境应加密。
-- 测试只覆盖了认证与限流；商品、订单模块仍靠手工验证，尚未补测试。
+- 订单模块、商品增删改仍靠手工验证，尚未补接口测试。

@@ -9,6 +9,9 @@ src/main/resources/application.properties
 # 模板文件要提交，供别人复制
 !src/main/resources/application.properties.example
 
+### 用户上传的图片 ###
+uploads/
+
 ### 编辑器/工具 ###
 .claude/
 
